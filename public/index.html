@@ -5,11 +5,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f8eaf1">
+  <meta name="description" content="I'm Here - Your personal AI assistant.">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="stylesheet" href="/style.css">
   <title>I'm Here - Your AI Assistant</title>
 </head>
 <body>
+
 <div class="shell">
 
   <header>
@@ -23,31 +25,46 @@
 
   <main>
 
+    <!-- User Profile Setup -->
     <section id="profileSetup" class="panel login">
       <div class="orb">♡</div>
       <p class="eyebrow">WELCOME TO I'M HERE</p>
       <h1>Your space,<br><em>your assistant.</em></h1>
-      <p class="muted">Let's get to know you.</p>
+      <p class="muted">
+        A little space just for you. Let's get to know you.
+      </p>
 
       <form id="profileForm">
-        <label>Your name</label>
-        <input id="profileName" type="text"
-          maxlength="40" placeholder="Enter your name" required>
+        <label for="profileName">Your name</label>
+        <input
+          id="profileName"
+          type="text"
+          maxlength="40"
+          placeholder="Enter your name"
+          autocomplete="given-name"
+          required
+        >
 
-        <label>Your date of birth</label>
-        <input id="profileDob" type="date" required>
+        <label for="profileDob">Your date of birth</label>
+        <input
+          id="profileDob"
+          type="date"
+          required
+        >
 
         <button type="submit">Continue →</button>
         <p id="profileError" class="error"></p>
       </form>
 
       <small class="privacy">
-        Your details are used to personalize your experience.
+        Your details help personalize your experience.
       </small>
     </section>
 
+    <!-- Main App -->
     <section id="app" hidden>
 
+      <!-- Birthday Greeting -->
       <div id="birthday" class="panel birthday" hidden>
         <p class="eyebrow">YOUR SPECIAL DAY</p>
         <h1>Happy Birthday! 🎂</h1>
@@ -55,45 +72,62 @@
         <p id="wish"></p>
       </div>
 
+      <!-- Welcome -->
       <div class="welcome">
         <div>
           <p class="eyebrow">YOUR PERSONAL SPACE</p>
           <h1 id="hello">Hello ♡</h1>
-          <p class="muted">What would you like help with today?</p>
+          <p class="muted">
+            What would you like help with today?
+          </p>
         </div>
-        <button id="changeProfile" class="ghost">My profile</button>
+
+        <button id="changeProfile" class="ghost">
+          My profile
+        </button>
       </div>
 
+      <!-- Assistant Features -->
       <nav class="tiles">
-        <button class="tile" data-prompt="Help me study a topic step by step.">
+
+        <button class="tile"
+          data-prompt="Help me study a topic step by step.">
           <span>📚</span>
           <b>Study partner</b>
           <small>Learn any topic</small>
         </button>
 
-        <button class="tile" data-prompt="Help me understand a problem and suggest practical next steps.">
+        <button class="tile"
+          data-prompt="Help me understand a problem and suggest practical next steps.">
           <span>🫂</span>
           <b>Talk it through</b>
           <small>Sort out a situation</small>
         </button>
 
-        <button class="tile" data-prompt="Help me create a realistic plan for my day.">
+        <button class="tile"
+          data-prompt="Help me create a realistic plan for my day.">
           <span>🌱</span>
           <b>Plan my day</b>
           <small>Goals and routines</small>
         </button>
 
-        <button class="tile" data-prompt="Give me a short, kind encouragement.">
+        <button class="tile"
+          data-prompt="Give me a short, kind encouragement.">
           <span>✨</span>
           <b>A little boost</b>
           <small>Encouragement</small>
         </button>
+
       </nav>
 
+      <!-- AI Chat -->
       <section class="panel chat">
+
         <div class="chathead">
           <b>Let's talk</b>
-          <small>Ask anything, one step at a time</small>
+          <small>
+            Ask anything, one step at a time
+          </small>
         </div>
 
         <div id="messages" class="messages">
@@ -103,71 +137,131 @@
         </div>
 
         <form id="chatForm" class="composer">
-          <textarea id="message" rows="2"
-            placeholder="Write your question or situation..."></textarea>
-          <button type="submit">➤</button>
+          <textarea
+            id="message"
+            rows="2"
+            placeholder="Write your question or situation..."
+          ></textarea>
+
+          <button type="submit" aria-label="Send message">
+            ➤
+          </button>
         </form>
 
+        <!-- Photo Upload -->
         <div class="photo-tools">
+
           <label class="photo-button" for="photoInput">
             📷 Ask with a photo
           </label>
 
-          <input id="photoInput" type="file"
-            accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+          <input
+            id="photoInput"
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/gif"
+            hidden
+          >
 
           <span class="photo-hint">
-            Choose textbook, homework or notes photo (max 5 MB)
+            Choose a textbook, homework or notes photo (max 5 MB)
           </span>
 
           <div id="photoPreview" class="photo-preview" hidden>
-            <img id="previewImage" alt="Selected question photo">
-            <button type="button" id="removePhoto" class="ghost">
+            <img
+              id="previewImage"
+              alt="Selected question photo"
+            >
+
+            <button
+              type="button"
+              id="removePhoto"
+              class="ghost"
+            >
               Remove photo
             </button>
           </div>
+
         </div>
 
         <small class="privacy">
           AI can make mistakes. Check important decisions with trusted people.
           Photos are sent only when you press send.
         </small>
+
       </section>
 
-      <button id="logout" class="ghost">Close my session</button>
+      <button id="logout" class="ghost">
+        Close my session
+      </button>
+
     </section>
 
+    <!-- Admin Login -->
     <section id="adminLogin" class="panel" hidden>
       <h2>Admin Login</h2>
+
       <form id="adminLoginForm">
-        <label>Admin password</label>
-        <input id="adminPassword" type="password"
-          autocomplete="current-password" required>
-        <button type="submit">Admin sign in</button>
+        <label for="adminPassword">Admin password</label>
+
+        <input
+          id="adminPassword"
+          type="password"
+          autocomplete="current-password"
+          required
+        >
+
+        <button type="submit">
+          Admin sign in
+        </button>
+
         <p id="adminLoginError" class="error"></p>
       </form>
     </section>
 
+    <!-- Admin Panel -->
     <section id="admin" class="panel" hidden>
       <h2>Admin Panel</h2>
       <p class="muted">Owner settings</p>
 
       <form id="passwordForm">
-        <label>New admin password</label>
-        <input id="newPassword" type="password"
-          minlength="12" placeholder="At least 12 characters" required>
-        <button type="submit">Update password</button>
+        <label for="newPassword">
+          New admin password
+        </label>
+
+        <input
+          id="newPassword"
+          type="password"
+          minlength="12"
+          placeholder="At least 12 characters"
+          required
+        >
+
+        <button type="submit">
+          Update password
+        </button>
+
         <p id="adminMsg"></p>
       </form>
 
-      <button id="adminLogout" class="ghost">Admin logout</button>
+      <button id="adminLogout" class="ghost">
+        Admin logout
+      </button>
     </section>
 
   </main>
 
-  <footer>Made with care · I'm Here ♡</footer>
+  <footer>
+    Made with care · I'm Here ♡
+    <p>
+      <button type="button" id="openAdminLogin" class="ghost">
+        Owner Access
+      </button>
+    </p>
+  </footer>
+
 </div>
 
 <script src="/app.js"></script>
+
 </body>
 </html>
