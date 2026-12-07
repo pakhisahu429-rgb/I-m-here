@@ -25,6 +25,7 @@ async function api(url, body) {
   return data;
 }
 
+// Show personalized profile
 function showProfile(profile) {
   $('#profileSetup').hidden = true;
   $('#adminLogin').hidden = true;
@@ -57,7 +58,7 @@ function showProfile(profile) {
   }
 }
 
-// Load saved profile from current session
+// Load saved profile
 async function loadProfile() {
   try {
     const data = await api('/api/profile');
@@ -70,14 +71,17 @@ async function loadProfile() {
   }
 }
 
+// Create or update profile
 $('#profileForm').onsubmit = async event => {
   event.preventDefault();
 
   try {
-    const profile = await api('/api/profile', {
+    const profile = {
       name: $('#profileName').value.trim(),
       dob: $('#profileDob').value
-    });
+    };
+
+    await api('/api/profile', profile);
 
     showProfile(profile);
   } catch (error) {
@@ -85,11 +89,24 @@ $('#profileForm').onsubmit = async event => {
   }
 };
 
-$('#changeProfile').onclick = () => {
-  $('#app').hidden = true;
-  $('#profileSetup').hidden = false;
+// Edit profile
+$('#changeProfile').onclick = async () => {
+  try {
+    const data = await api('/api/profile');
+
+    if (data.profile) {
+      $('#profileName').value = data.profile.name;
+      $('#profileDob').value = data.profile.dob;
+    }
+
+    $('#app').hidden = true;
+    $('#profileSetup').hidden = false;
+  } catch (error) {
+    alert(error.message);
+  }
 };
 
+// Chat message bubble
 function bubble(message, type) {
   const element = document.createElement('div');
   element.className = `bubble ${type}`;
@@ -99,6 +116,7 @@ function bubble(message, type) {
   element.scrollIntoView({ behavior: 'smooth' });
 }
 
+// Photo upload
 let selectedImage = null;
 
 $('#photoInput').onchange = event => {
@@ -129,6 +147,7 @@ $('#photoInput').onchange = event => {
   reader.readAsDataURL(file);
 };
 
+// Remove selected photo
 $('#removePhoto').onclick = () => {
   selectedImage = null;
   $('#photoInput').value = '';
@@ -136,20 +155,25 @@ $('#removePhoto').onclick = () => {
   $('#photoPreview').hidden = true;
 };
 
+// Send message and photo to AI
 async function sendMessage(message, image) {
-  if (message) bubble(message, 'user');
+  if (message) {
+    bubble(message, 'user');
+  }
 
   if (image) {
     const photo = document.createElement('img');
     photo.src = image;
     photo.className = 'sent-photo';
     photo.alt = 'Uploaded question';
+
     $('#messages').append(photo);
   }
 
   const waiting = document.createElement('div');
   waiting.className = 'bubble bot';
   waiting.textContent = 'Thinking…';
+
   $('#messages').append(waiting);
 
   try {
@@ -164,6 +188,7 @@ async function sendMessage(message, image) {
   }
 }
 
+// Chat form
 $('#chatForm').onsubmit = event => {
   event.preventDefault();
 
@@ -180,12 +205,22 @@ $('#chatForm').onsubmit = event => {
   sendMessage(message, image);
 };
 
+// Feature tiles
 document.querySelectorAll('.tile').forEach(tile => {
   tile.onclick = () => {
     $('#message').value = tile.dataset.prompt;
     $('#message').focus();
   };
 });
+
+// Owner Access button
+$('#openAdminLogin').onclick = () => {
+  $('#profileSetup').hidden = true;
+  $('#app').hidden = true;
+  $('#admin').hidden = true;
+  $('#adminLogin').hidden = false;
+  $('#adminLoginError').textContent = '';
+};
 
 // Admin login
 $('#adminLoginForm').onsubmit = async event => {
@@ -222,6 +257,7 @@ $('#passwordForm').onsubmit = async event => {
   }
 };
 
+// Admin logout
 $('#adminLogout').onclick = async () => {
   try {
     await api('/api/admin/logout', {});
@@ -231,4 +267,15 @@ $('#adminLogout').onclick = async () => {
   }
 };
 
+// Close user session
+$('#logout').onclick = async () => {
+  try {
+    await api('/api/logout', {});
+    location.reload();
+  } catch (error) {
+    alert(error.message);
+  }
+};
+
+// Start application
 loadProfile();
