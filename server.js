@@ -7,7 +7,6 @@ import rateLimit from 'express-rate-limit';
 import bcrypt from 'bcryptjs';
 import Database from 'better-sqlite3';
 
-const app = express();
 const db = new Database('im-here.db');
 
 db.pragma('journal_mode=WAL');
@@ -38,13 +37,13 @@ if (!existingAdmin) {
   );
 }
 
-const appServer = express();
+const app = express();
 
-appServer.set('trust proxy', 1);
-appServer.use(helmet({ contentSecurityPolicy: false }));
-appServer.use(express.json({ limit: '8mb' }));
+app.set('trust proxy', 1);
+app.use(helmet({ contentSecurityPolicy: false }));
+app.use(express.json({ limit: '8mb' }));
 
-appServer.use(session({
+app.use(session({
   name: 'imhere.sid',
   secret: process.env.SESSION_SECRET,
   resave: false,
@@ -74,26 +73,38 @@ const adminOnly = (req, res, next) => {
   next();
 };
 
-// Public user profile
-appServer.post('/api/profile', (req, res) => {
+// User profile
+app.post('/api/profile', (req, res) => {
   const name = String(req.body?.name || '').trim();
   const dob = String(req.body?.dob || '');
 
   if (name.length < 2 || name.length > 40) {
-    return res.status(400).json({ error: 'Name must be 2 to 40 characters.' });
+    return res.status(400).json({
+      error: 'Name must be 2 to 40 characters.'
+    });
   }
 
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dob)) {
-    return res.status(400).json({ error: 'Enter a valid date of birth.' });
+    return res.status(400).json({
+      error: 'Enter a valid date of birth.'
+    });
   }
 
   const date = new Date(`${dob}T12:00:00`);
-  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== dob) {
-    return res.status(400).json({ error: 'Invalid date of birth.' });
+
+  if (
+    Number.isNaN(date.getTime()) ||
+    date.toISOString().slice(0, 10) !== dob
+  ) {
+    return res.status(400).json({
+      error: 'Invalid date of birth.'
+    });
   }
 
   if (date > new Date()) {
-    return res.status(400).json({ error: 'Birth date cannot be in the future.' });
+    return res.status(400).json({
+      error: 'Birth date cannot be in the future.'
+    });
   }
 
   req.session.profile = { name, dob };
@@ -106,12 +117,12 @@ appServer.post('/api/profile', (req, res) => {
   });
 });
 
-appServer.get('/api/profile', (req, res) => {
+app.get('/api/profile', (req, res) => {
   res.json({ profile: req.session.profile || null });
 });
 
-// Separate admin login
-appServer.post('/api/admin/login', loginLimiter, (req, res) => {
+// Admin login
+app.post('/api/admin/login', loginLimiter, (req, res) => {
   const password = String(req.body?.password || '');
 
   if (password.length > 200) {
@@ -123,21 +134,24 @@ appServer.post('/api/admin/login', loginLimiter, (req, res) => {
   ).get('admin');
 
   if (!owner || !bcrypt.compareSync(password, owner.password_hash)) {
-    return res.status(401).json({ error: 'Admin password did not match.' });
+    return res.status(401).json({
+      error: 'Admin password did not match.'
+    });
   }
 
   req.session.role = 'admin';
   res.json({ role: 'admin' });
 });
 
-appServer.post('/api/admin/logout', adminOnly, (req, res) => {
+app.post('/api/admin/logout', adminOnly, (req, res) => {
   req.session.destroy(() => res.json({ ok: true }));
 });
 
-// Public AI chat and photo analysis
-appServer.post('/api/chat', chatLimiter, async (req, res) => {
+// AI chat and photo analysis
+app.post('/api/chat', chatLimiter, async (req, res) => {
   try {
     const message = String(req.body?.message || '').trim();
+
     const image = typeof req.body?.image === 'string'
       ? req.body.image
       : null;
@@ -162,11 +176,15 @@ appServer.post('/api/chat', chatLimiter, async (req, res) => {
       );
 
       if (!match) {
-        return res.status(400).json({ error: 'Invalid image format.' });
+        return res.status(400).json({
+          error: 'Invalid image format.'
+        });
       }
 
       if (image.length > 7 * 1024 * 1024) {
-        return res.status(413).json({ error: 'Image must be under 5 MB.' });
+        return res.status(413).json({
+          error: 'Image must be under 5 MB.'
+        });
       }
 
       imagePart = {
@@ -189,12 +207,17 @@ appServer.post('/api/chat', chatLimiter, async (req, res) => {
 
     const parts = [];
 
-    if (message) parts.push({ text: message });
-    if (imagePart) parts.push(imagePart);
+    if (message) {
+      parts.push({ text: message });
+    }
+
+    if (imagePart) {
+      parts.push(imagePart);
+    }
 
     if (!message && imagePart) {
       parts.unshift({
-        text: 'Please explain this image carefully in simple language.'
+        text: 'Please explain this image carefully in simple language. Reply in the language most appropriate for the user.'
       });
     }
 
@@ -209,10 +232,26 @@ appServer.post('/api/chat', chatLimiter, async (req, res) => {
         body: JSON.stringify({
           systemInstruction: {
             parts: [{
-              text: "You are I'm Here, a kind and practical AI assistant. Help users with study, daily questions, planning and encouragement. Explain clearly in the user's language. For images, read only what is visible and never guess unclear details."
+              text: `You are I'm Here, a friendly, intelligent and practical AI assistant.
+
+LANGUAGE RULES:
+- Automatically detect the language of the user's latest message.
+- Always reply in the same language the user uses.
+- Support Indian languages including Hindi, English, Hinglish, Bengali, Marathi, Tamil, Telugu, Gujarati, Punjabi, Kannada, Malayalam, Odia, Assamese, Urdu, Sanskrit, Kashmiri, Sindhi, Konkani, Manipuri, Bodo, Dogri, Maithili and Santali.
+- If the user writes in Hinglish, reply in natural Hinglish using Roman script.
+- If the user writes in Hindi, reply in Hindi using Devanagari script.
+- If the user mixes languages, naturally match their style.
+- Do not change language unless the user asks you to.
+- Use simple, clear and natural language.
+
+Help users with studies, daily questions, planning, motivation and personal problems.
+For images, describe only what is actually visible. Never guess unclear details.`
             }]
           },
-          contents: [{ role: 'user', parts }],
+          contents: [{
+            role: 'user',
+            parts
+          }],
           generationConfig: {
             temperature: 0.7,
             maxOutputTokens: 1800
@@ -243,6 +282,8 @@ appServer.post('/api/chat', chatLimiter, async (req, res) => {
     res.json({ answer });
 
   } catch (error) {
+    console.error('Chat error:', error);
+
     res.status(500).json({
       error: 'Something went wrong. Please try again.'
     });
@@ -250,7 +291,7 @@ appServer.post('/api/chat', chatLimiter, async (req, res) => {
 });
 
 // Admin password update
-appServer.post('/api/admin/password', adminOnly, async (req, res) => {
+app.post('/api/admin/password', adminOnly, async (req, res) => {
   const newPassword = req.body?.newPassword;
 
   if (typeof newPassword !== 'string' || newPassword.length < 12) {
@@ -267,12 +308,12 @@ appServer.post('/api/admin/password', adminOnly, async (req, res) => {
   res.json({ ok: true });
 });
 
-appServer.use(express.static('public'));
+app.use(express.static('public'));
 
-appServer.get('*', (req, res) => {
+app.get('*', (req, res) => {
   res.sendFile(process.cwd() + '/public/index.html');
 });
 
-appServer.listen(Number(process.env.PORT || 3000), () => {
+app.listen(Number(process.env.PORT || 3000), () => {
   console.log("I'm Here is running.");
 });
