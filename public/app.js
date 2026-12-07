@@ -1,26 +1,234 @@
-const $=s=>document.querySelector(s);const wishes=["May this year bring gentle days, brave moments and countless reasons to smile. 💗","You deserve kindness, peace and every opportunity to become who you dream of being. 🌷","Today is yours. Celebrate how far you've come and how much more is waiting for you. ✨","Keep your heart soft and your dreams bold. Happy Birthday, Khushboo! 🎂","May you always find courage when things are hard and joy in little things. 🦋"];
-async function api(url,body){let r=await fetch(url,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});let d=await r.json();if(!r.ok)throw Error(d.error||'Request failed');return d}
-$('#loginForm').onsubmit=async e=>{e.preventDefault();try{let d=await api('/api/login',{password:$('#password').value});$('#login').hidden=true;$('#app').hidden=false;$('#hello').textContent=d.role==='admin'?'Admin space ♡':'Hello, Khushboo ♡';$('#admin').hidden=d.role!=='admin';if(d.role==='user'&&d.birthdayMode){let n=+(localStorage.getItem('birthdayLoginCount')||0);$('#birthday').hidden=false;$('#wish').textContent=wishes[n%wishes.length];localStorage.setItem('birthdayLoginCount',n+1)}}catch(e){$('#loginError').textContent=e.message}};
-$('#logout').onclick=async()=>{await api('/api/logout',{});location.reload()};
-function bubble(t,c){let x=document.createElement('div');x.className='bubble '+c;x.textContent=t;$('#messages').append(x);x.scrollIntoView({behavior:'smooth'})}
-let selectedImage=null;
-$('#photoInput').onchange=async e=>{
- const file=e.target.files?.[0]; if(!file)return;
- if(file.size>5*1024*1024){alert('Photo 5 MB se chhoti honi chahiye.');e.target.value='';return}
- if(!['image/jpeg','image/png','image/webp','image/gif'].includes(file.type)){alert('JPG, PNG, WEBP ya GIF photo select karo.');e.target.value='';return}
- const reader=new FileReader();
- reader.onload=()=>{selectedImage=reader.result;$('#previewImage').src=selectedImage;$('#photoPreview').hidden=false};
- reader.readAsDataURL(file);
-};
-$('#removePhoto').onclick=()=>{selectedImage=null;$('#photoInput').value='';$('#previewImage').removeAttribute('src');$('#photoPreview').hidden=true};
-async function send(t,image){
- bubble(t||'Please solve the question in this photo.','user');
- if(image){let im=document.createElement('img');im.src=image;im.className='sent-photo';im.alt='Uploaded question';$('#messages').append(im)}
- let w=document.createElement('div');w.className='bubble bot';w.textContent='Photo dekh kar samajh raha hoon…';$('#messages').append(w);
- try{w.textContent=(await api('/api/chat',{message:t||'Please read this photo and solve/explain the question step by step in simple language.',image})).answer}
- catch(e){w.textContent=e.message}
-}
-$('#chatForm').onsubmit=e=>{e.preventDefault();let t=$('#message').value.trim(),img=selectedImage;if(t||img){$('#message').value='';selectedImage=null;$('#photoInput').value='';$('#photoPreview').hidden=true;send(t,img)}};
 
-document.querySelectorAll('.tile').forEach(b=>b.onclick=()=>{$('#message').value=b.dataset.prompt;$('#message').focus()});
-$('#passwordForm').onsubmit=async e=>{e.preventDefault();try{await api('/api/admin/password',{role:$('#account').value,newPassword:$('#newPassword').value});$('#adminMsg').textContent='Password updated.';$('#newPassword').value=''}catch(x){$('#adminMsg').textContent=x.message}};
+const $ = selector => document.querySelector(selector);
+
+const wishes = [
+  "May your year be filled with happiness, courage and beautiful memories. 🎂",
+  "Keep growing, smiling and believing in yourself. Happy Birthday! 💗",
+  "May every new day bring you closer to your dreams. ✨",
+  "You deserve kindness, peace and countless reasons to smile. 🌷",
+  "May this year bring new opportunities and wonderful surprises. 🦋"
+];
+
+async function api(url, body) {
+  const response = await fetch(url, {
+    method: body ? 'POST' : 'GET',
+    headers: body ? { 'Content-Type': 'application/json' } : {},
+    body: body ? JSON.stringify(body) : undefined
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.error || 'Something went wrong.');
+  }
+
+  return data;
+}
+
+function showProfile(profile) {
+  $('#profileSetup').hidden = true;
+  $('#adminLogin').hidden = true;
+  $('#admin').hidden = true;
+  $('#app').hidden = false;
+
+  $('#hello').textContent = `Hello, ${profile.name} ♡`;
+
+  const today = new Date();
+  const dob = new Date(`${profile.dob}T12:00:00`);
+
+  const isBirthday =
+    today.getDate() === dob.getDate() &&
+    today.getMonth() === dob.getMonth();
+
+  $('#birthday').hidden = !isBirthday;
+
+  if (isBirthday) {
+    $('#birthdayName').textContent = profile.name;
+
+    const key = `birthday-${profile.dob}-${today.getFullYear()}`;
+    let wishIndex = Number(localStorage.getItem(key));
+
+    if (!Number.isInteger(wishIndex) || wishIndex < 0) {
+      wishIndex = Math.floor(Math.random() * wishes.length);
+      localStorage.setItem(key, String(wishIndex));
+    }
+
+    $('#wish').textContent = wishes[wishIndex % wishes.length];
+  }
+}
+
+// Load saved profile from current session
+async function loadProfile() {
+  try {
+    const data = await api('/api/profile');
+
+    if (data.profile) {
+      showProfile(data.profile);
+    }
+  } catch (error) {
+    $('#profileError').textContent = error.message;
+  }
+}
+
+$('#profileForm').onsubmit = async event => {
+  event.preventDefault();
+
+  try {
+    const profile = await api('/api/profile', {
+      name: $('#profileName').value.trim(),
+      dob: $('#profileDob').value
+    });
+
+    showProfile(profile);
+  } catch (error) {
+    $('#profileError').textContent = error.message;
+  }
+};
+
+$('#changeProfile').onclick = () => {
+  $('#app').hidden = true;
+  $('#profileSetup').hidden = false;
+};
+
+function bubble(message, type) {
+  const element = document.createElement('div');
+  element.className = `bubble ${type}`;
+  element.textContent = message;
+
+  $('#messages').append(element);
+  element.scrollIntoView({ behavior: 'smooth' });
+}
+
+let selectedImage = null;
+
+$('#photoInput').onchange = event => {
+  const file = event.target.files?.[0];
+
+  if (!file) return;
+
+  if (file.size > 5 * 1024 * 1024) {
+    alert('Photo 5 MB se chhoti honi chahiye.');
+    event.target.value = '';
+    return;
+  }
+
+  if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type)) {
+    alert('JPG, PNG, WEBP ya GIF photo select karo.');
+    event.target.value = '';
+    return;
+  }
+
+  const reader = new FileReader();
+
+  reader.onload = () => {
+    selectedImage = reader.result;
+    $('#previewImage').src = selectedImage;
+    $('#photoPreview').hidden = false;
+  };
+
+  reader.readAsDataURL(file);
+};
+
+$('#removePhoto').onclick = () => {
+  selectedImage = null;
+  $('#photoInput').value = '';
+  $('#previewImage').removeAttribute('src');
+  $('#photoPreview').hidden = true;
+};
+
+async function sendMessage(message, image) {
+  if (message) bubble(message, 'user');
+
+  if (image) {
+    const photo = document.createElement('img');
+    photo.src = image;
+    photo.className = 'sent-photo';
+    photo.alt = 'Uploaded question';
+    $('#messages').append(photo);
+  }
+
+  const waiting = document.createElement('div');
+  waiting.className = 'bubble bot';
+  waiting.textContent = 'Thinking…';
+  $('#messages').append(waiting);
+
+  try {
+    const result = await api('/api/chat', {
+      message,
+      image
+    });
+
+    waiting.textContent = result.answer;
+  } catch (error) {
+    waiting.textContent = error.message;
+  }
+}
+
+$('#chatForm').onsubmit = event => {
+  event.preventDefault();
+
+  const message = $('#message').value.trim();
+  const image = selectedImage;
+
+  if (!message && !image) return;
+
+  $('#message').value = '';
+  selectedImage = null;
+  $('#photoInput').value = '';
+  $('#photoPreview').hidden = true;
+
+  sendMessage(message, image);
+};
+
+document.querySelectorAll('.tile').forEach(tile => {
+  tile.onclick = () => {
+    $('#message').value = tile.dataset.prompt;
+    $('#message').focus();
+  };
+});
+
+// Admin login
+$('#adminLoginForm').onsubmit = async event => {
+  event.preventDefault();
+
+  try {
+    await api('/api/admin/login', {
+      password: $('#adminPassword').value
+    });
+
+    $('#profileSetup').hidden = true;
+    $('#app').hidden = true;
+    $('#adminLogin').hidden = true;
+    $('#admin').hidden = false;
+    $('#adminPassword').value = '';
+  } catch (error) {
+    $('#adminLoginError').textContent = error.message;
+  }
+};
+
+// Admin password update
+$('#passwordForm').onsubmit = async event => {
+  event.preventDefault();
+
+  try {
+    await api('/api/admin/password', {
+      newPassword: $('#newPassword').value
+    });
+
+    $('#adminMsg').textContent = 'Admin password updated.';
+    $('#newPassword').value = '';
+  } catch (error) {
+    $('#adminMsg').textContent = error.message;
+  }
+};
+
+$('#adminLogout').onclick = async () => {
+  try {
+    await api('/api/admin/logout', {});
+    location.reload();
+  } catch (error) {
+    $('#adminMsg').textContent = error.message;
+  }
+};
+
+loadProfile();
