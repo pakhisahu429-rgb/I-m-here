@@ -1,3 +1,4 @@
+
 import 'dotenv/config';
 import express from 'express';
 import helmet from 'helmet';
@@ -8,98 +9,270 @@ import Database from 'better-sqlite3';
 
 const app = express();
 const db = new Database('im-here.db');
-db.pragma('journal_mode=WAL');
-db.exec(`CREATE TABLE IF NOT EXISTS credentials(role TEXT PRIMARY KEY,password_hash TEXT NOT NULL); CREATE TABLE IF NOT EXISTS birthday_logins(id INTEGER PRIMARY KEY,created_at TEXT NOT NULL);`);
 
-for (const [role, key] of [['user','KHUSHBOO_PASSWORD'],['admin','ADMIN_PASSWORD']]) {
-  if (!db.prepare('SELECT role FROM credentials WHERE role=?').get(role)) {
-    if (!process.env[key]) throw new Error(key + ' missing in .env');
-    db.prepare('INSERT INTO credentials VALUES(?,?)').run(role, bcrypt.hashSync(process.env[key], 12));
-  }
+db.pragma('journal_mode=WAL');
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS credentials (
+    role TEXT PRIMARY KEY,
+    password_hash TEXT NOT NULL
+  );
+`);
+
+if (!process.env.ADMIN_PASSWORD) {
+  throw new Error('ADMIN_PASSWORD missing in environment variables');
 }
 
-app.use(helmet({ contentSecurityPolicy: false }));
-app.use(express.json({ limit: '8mb' }));
-app.use(session({
+if (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32) {
+  throw new Error('A strong SESSION_SECRET is required');
+}
+
+const existingAdmin = db.prepare(
+  'SELECT role FROM credentials WHERE role=?'
+).get('admin');
+
+if (!existingAdmin) {
+  db.prepare('INSERT INTO credentials VALUES(?,?)').run(
+    'admin',
+    bcrypt.hashSync(process.env.ADMIN_PASSWORD, 12)
+  );
+}
+
+const appServer = express();
+
+appServer.set('trust proxy', 1);
+appServer.use(helmet({ contentSecurityPolicy: false }));
+appServer.use(express.json({ limit: '8mb' }));
+
+appServer.use(session({
   name: 'imhere.sid',
-  secret: process.env.SESSION_SECRET || 'change-this-before-launch',
+  secret: process.env.SESSION_SECRET,
   resave: false,
   saveUninitialized: false,
-  cookie: { httpOnly: true, sameSite: 'strict', secure: process.env.NODE_ENV === 'production', maxAge: 8 * 60 * 60 * 1000 }
+  cookie: {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    maxAge: 24 * 60 * 60 * 1000
+  }
 }));
-app.use('/api/login', rateLimit({ windowMs: 15 * 60 * 1000, limit: 8 }));
 
-const auth = (req, res, next) => req.session.role ? next() : res.status(401).json({ error: 'Please sign in again.' });
-const admin = (req, res, next) => req.session.role === 'admin' ? next() : res.status(403).json({ error: 'Admin access only.' });
-
-app.post('/api/login', (req, res) => {
-  const password = String(req.body?.password || '');
-  if (password.length > 200) return res.status(400).json({ error: 'Invalid password.' });
-  const user = db.prepare('SELECT password_hash FROM credentials WHERE role=?').get('user');
-  const owner = db.prepare('SELECT password_hash FROM credentials WHERE role=?').get('admin');
-  const role = bcrypt.compareSync(password, user.password_hash) ? 'user' : bcrypt.compareSync(password, owner.password_hash) ? 'admin' : null;
-  if (!role) return res.status(401).json({ error: 'Password did not match.' });
-  req.session.role = role;
-  const now = new Date();
-  const birthday = now.getMonth() === 0 && now.getDate() === 3;
-  if (role === 'user' && birthday) db.prepare('INSERT INTO birthday_logins(created_at) VALUES(?)').run(now.toISOString());
-  res.json({ role, birthdayMode: birthday });
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 8
 });
 
-app.post('/api/logout', auth, (req, res) => req.session.destroy(() => res.json({ ok: true })));
+const chatLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 30
+});
 
-app.post('/api/chat', auth, async (req, res) => {
+const adminOnly = (req, res, next) => {
+  if (req.session.role !== 'admin') {
+    return res.status(403).json({ error: 'Admin access only.' });
+  }
+  next();
+};
+
+// Public user profile
+appServer.post('/api/profile', (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  const dob = String(req.body?.dob || '');
+
+  if (name.length < 2 || name.length > 40) {
+    return res.status(400).json({ error: 'Name must be 2 to 40 characters.' });
+  }
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dob)) {
+    return res.status(400).json({ error: 'Enter a valid date of birth.' });
+  }
+
+  const date = new Date(`${dob}T12:00:00`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== dob) {
+    return res.status(400).json({ error: 'Invalid date of birth.' });
+  }
+
+  if (date > new Date()) {
+    return res.status(400).json({ error: 'Birth date cannot be in the future.' });
+  }
+
+  req.session.profile = { name, dob };
+
+  res.json({
+    name,
+    birthdayToday:
+      date.getDate() === new Date().getDate() &&
+      date.getMonth() === new Date().getMonth()
+  });
+});
+
+appServer.get('/api/profile', (req, res) => {
+  res.json({ profile: req.session.profile || null });
+});
+
+// Separate admin login
+appServer.post('/api/admin/login', loginLimiter, (req, res) => {
+  const password = String(req.body?.password || '');
+
+  if (password.length > 200) {
+    return res.status(400).json({ error: 'Invalid password.' });
+  }
+
+  const owner = db.prepare(
+    'SELECT password_hash FROM credentials WHERE role=?'
+  ).get('admin');
+
+  if (!owner || !bcrypt.compareSync(password, owner.password_hash)) {
+    return res.status(401).json({ error: 'Admin password did not match.' });
+  }
+
+  req.session.role = 'admin';
+  res.json({ role: 'admin' });
+});
+
+appServer.post('/api/admin/logout', adminOnly, (req, res) => {
+  req.session.destroy(() => res.json({ ok: true }));
+});
+
+// Public AI chat and photo analysis
+appServer.post('/api/chat', chatLimiter, async (req, res) => {
   try {
     const message = String(req.body?.message || '').trim();
-    const image = typeof req.body?.image === 'string' ? req.body.image : null;
-    if (!message && !image) return res.status(400).json({ error: 'Write a question or attach a photo.' });
-    if (message.length > 12000) return res.status(400).json({ error: 'Write a message up to 12,000 characters.' });
+    const image = typeof req.body?.image === 'string'
+      ? req.body.image
+      : null;
+
+    if (!message && !image) {
+      return res.status(400).json({
+        error: 'Write a question or attach a photo.'
+      });
+    }
+
+    if (message.length > 12000) {
+      return res.status(400).json({
+        error: 'Message is too long.'
+      });
+    }
 
     let imagePart = null;
+
     if (image) {
-      const match = image.match(/^data:(image\/(?:jpeg|png|webp|gif));base64,([A-Za-z0-9+/=]+)$/);
-      if (!match) return res.status(400).json({ error: 'Please upload a valid JPG, PNG, WEBP or GIF image.' });
-      if (image.length > 7 * 1024 * 1024) return res.status(413).json({ error: 'Image is too large. Please choose an image under 5 MB.' });
-      imagePart = { inlineData: { mimeType: match[1], data: match[2] } };
+      const match = image.match(
+        /^data:(image\/(?:jpeg|png|webp|gif));base64,([A-Za-z0-9+/=]+)$/
+      );
+
+      if (!match) {
+        return res.status(400).json({ error: 'Invalid image format.' });
+      }
+
+      if (image.length > 7 * 1024 * 1024) {
+        return res.status(413).json({ error: 'Image must be under 5 MB.' });
+      }
+
+      imagePart = {
+        inlineData: {
+          mimeType: match[1],
+          data: match[2]
+        }
+      };
     }
 
     const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) return res.status(503).json({ error: 'Gemini is not configured yet. Add GEMINI_API_KEY in the server .env file.' });
-    const model = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+
+    if (!apiKey) {
+      return res.status(503).json({
+        error: 'Gemini API is not configured.'
+      });
+    }
+
+    const model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+
     const parts = [];
+
     if (message) parts.push({ text: message });
     if (imagePart) parts.push(imagePart);
-    if (!message && imagePart) parts.unshift({ text: 'Please read this photo and solve or explain the question step by step in simple language. Only use what is visible; say when anything is unclear.' });
 
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: "You are I'm Here, a kind and practical study and life assistant. Explain clearly in the user's language, be honest about uncertainty, support independence, and never encourage isolation or dependence. For high-stakes issues, recommend qualified human help. When a photo is attached, carefully read only what is visible; mention if text or handwriting is unclear, never guess missing details, and explain school questions step by step in simple language." }] },
-        contents: [{ role: 'user', parts }],
-        generationConfig: { temperature: 0.7, maxOutputTokens: 1800 }
-      })
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      const providerMessage = data?.error?.message || `Gemini API returned HTTP ${response.status}.`;
-      return res.status(response.status >= 500 ? 502 : 400).json({ error: `Gemini error: ${providerMessage}` });
+    if (!message && imagePart) {
+      parts.unshift({
+        text: 'Please explain this image carefully in simple language.'
+      });
     }
-    const answer = (data?.candidates?.[0]?.content?.parts || []).map(part => part.text || '').join('').trim();
-    if (!answer) return res.status(502).json({ error: 'Gemini returned an empty answer. Please try again.' });
+
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey
+        },
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [{
+              text: "You are I'm Here, a kind and practical AI assistant. Help users with study, daily questions, planning and encouragement. Explain clearly in the user's language. For images, read only what is visible and never guess unclear details."
+            }]
+          },
+          contents: [{ role: 'user', parts }],
+          generationConfig: {
+            temperature: 0.7,
+            maxOutputTokens: 1800
+          }
+        })
+      }
+    );
+
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      return res.status(502).json({
+        error: data?.error?.message || 'Gemini request failed.'
+      });
+    }
+
+    const answer = (data?.candidates?.[0]?.content?.parts || [])
+      .map(part => part.text || '')
+      .join('')
+      .trim();
+
+    if (!answer) {
+      return res.status(502).json({
+        error: 'Gemini returned an empty answer.'
+      });
+    }
+
     res.json({ answer });
+
   } catch (error) {
-    res.status(500).json({ error: error.message || 'Gemini request failed.' });
+    res.status(500).json({
+      error: 'Something went wrong. Please try again.'
+    });
   }
 });
 
-app.post('/api/admin/password', auth, admin, async (req, res) => {
-  const { role, newPassword } = req.body || {};
-  if (!['user','admin'].includes(role) || typeof newPassword !== 'string' || newPassword.length < 10) return res.status(400).json({ error: 'Use a password of at least 10 characters.' });
-  db.prepare('UPDATE credentials SET password_hash=? WHERE role=?').run(await bcrypt.hash(newPassword, 12), role);
+// Admin password update
+appServer.post('/api/admin/password', adminOnly, async (req, res) => {
+  const newPassword = req.body?.newPassword;
+
+  if (typeof newPassword !== 'string' || newPassword.length < 12) {
+    return res.status(400).json({
+      error: 'Use a password of at least 12 characters.'
+    });
+  }
+
+  db.prepare('UPDATE credentials SET password_hash=? WHERE role=?').run(
+    await bcrypt.hash(newPassword, 12),
+    'admin'
+  );
+
   res.json({ ok: true });
 });
 
-app.use(express.static('public'));
-app.get('*', (req, res) => res.sendFile(process.cwd() + '/public/index.html'));
-app.listen(Number(process.env.PORT || 3000), () => console.log("I'm Here is running."));
+appServer.use(express.static('public'));
+
+appServer.get('*', (req, res) => {
+  res.sendFile(process.cwd() + '/public/index.html');
+});
+
+appServer.listen(Number(process.env.PORT || 3000), () => {
+  console.log("I'm Here is running.");
+});
