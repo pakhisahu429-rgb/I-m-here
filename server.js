@@ -7,6 +7,7 @@ import rateLimit from 'express-rate-limit';
 import bcrypt from 'bcryptjs';
 import Database from 'better-sqlite3';
 
+const app = express();
 const db = new Database('im-here.db');
 
 db.pragma('journal_mode=WAL');
@@ -37,8 +38,6 @@ if (!existingAdmin) {
   );
 }
 
-const app = express();
-
 app.set('trust proxy', 1);
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(express.json({ limit: '8mb' }));
@@ -68,12 +67,15 @@ const chatLimiter = rateLimit({
 
 const adminOnly = (req, res, next) => {
   if (req.session.role !== 'admin') {
-    return res.status(403).json({ error: 'Admin access only.' });
+    return res.status(403).json({
+      error: 'Admin access only.'
+    });
   }
+
   next();
 };
 
-// User profile
+// Create or update user profile
 app.post('/api/profile', (req, res) => {
   const name = String(req.body?.name || '').trim();
   const dob = String(req.body?.dob || '');
@@ -111,14 +113,32 @@ app.post('/api/profile', (req, res) => {
 
   res.json({
     name,
+    dob,
     birthdayToday:
       date.getDate() === new Date().getDate() &&
       date.getMonth() === new Date().getMonth()
   });
 });
 
+// Get current user profile
 app.get('/api/profile', (req, res) => {
-  res.json({ profile: req.session.profile || null });
+  res.json({
+    profile: req.session.profile || null
+  });
+});
+
+// Close user session
+app.post('/api/logout', (req, res) => {
+  req.session.destroy(error => {
+    if (error) {
+      return res.status(500).json({
+        error: 'Could not close session.'
+      });
+    }
+
+    res.clearCookie('imhere.sid');
+    res.json({ ok: true });
+  });
 });
 
 // Admin login
@@ -126,7 +146,9 @@ app.post('/api/admin/login', loginLimiter, (req, res) => {
   const password = String(req.body?.password || '');
 
   if (password.length > 200) {
-    return res.status(400).json({ error: 'Invalid password.' });
+    return res.status(400).json({
+      error: 'Invalid password.'
+    });
   }
 
   const owner = db.prepare(
@@ -143,8 +165,18 @@ app.post('/api/admin/login', loginLimiter, (req, res) => {
   res.json({ role: 'admin' });
 });
 
+// Admin logout
 app.post('/api/admin/logout', adminOnly, (req, res) => {
-  req.session.destroy(() => res.json({ ok: true }));
+  req.session.destroy(error => {
+    if (error) {
+      return res.status(500).json({
+        error: 'Could not close admin session.'
+      });
+    }
+
+    res.clearCookie('imhere.sid');
+    res.json({ ok: true });
+  });
 });
 
 // AI chat and photo analysis
@@ -290,7 +322,7 @@ For images, describe only what is actually visible. Never guess unclear details.
   }
 });
 
-// Admin password update
+// Update admin password
 app.post('/api/admin/password', adminOnly, async (req, res) => {
   const newPassword = req.body?.newPassword;
 
@@ -308,6 +340,7 @@ app.post('/api/admin/password', adminOnly, async (req, res) => {
   res.json({ ok: true });
 });
 
+// Public files
 app.use(express.static('public'));
 
 app.get('*', (req, res) => {
